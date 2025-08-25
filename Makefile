@@ -1,4 +1,4 @@
-STUID = ysyx_2310717139
+STUID = 2310717139
 STUNAME = ChenJiaLiang
 
 # DO NOT modify the following code!!!
