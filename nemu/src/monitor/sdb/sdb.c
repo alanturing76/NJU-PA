@@ -15,6 +15,7 @@
 
 #include <isa.h>
 #include <cpu/cpu.h>
+#include <memory/paddr.h>
 #include <readline/readline.h>
 #include <readline/history.h>
 #include "sdb.h"
@@ -49,12 +50,17 @@ static int cmd_c(char*args) {
 
 
 static int cmd_q(char *args) {
+  nemu_state.state = NEMU_QUIT;
   return -1;
 }
 
 static int cmd_help(char *args);
 
 static int cmd_si(char *args);
+
+static int cmd_info(char *args);
+
+static int cmd_x(char *args);
 
 static struct {
   const char *name;
@@ -65,8 +71,9 @@ static struct {
   { "c", "Continue the execution of the program", cmd_c },
   { "q", "Exit NEMU", cmd_q },
   { "si", "Single Instruction", cmd_si },
+  {"info","Status of the Program", cmd_info},
+  {"x","Scaning of the Memory",cmd_x}
   /* TODO: Add more commands */
-
 };
 
 #define NR_CMD ARRLEN(cmd_table)
@@ -101,6 +108,99 @@ static int cmd_si(char *args) {
   } else {
     int num = atoi(s_num);
     cpu_exec(num);
+  }
+  return 0;
+}
+
+// static int cmd_x(char *args) {
+//   char *str_end = args + strlen(args);
+//   char *cmd = strtok(args, " ");
+//   if (cmd == NULL) { return 0; }
+  
+//   int n = 0;
+//   sscanf(cmd, "%d", &n);
+  
+//   char* cmd2 = cmd + strlen(cmd) + 1;
+//   if (cmd2 >= str_end) { printf("y\n"); return 0; }
+  
+//   paddr_t addr = 0;
+//   sscanf(cmd2, "%x", &addr);
+
+//   unsigned line = 0;
+//   printf("0x%x:", addr);
+//   for (int i = 0; i < n; ++i) {
+//     if (addr + i * 4 >= CONFIG_MBASE + CONFIG_MSIZE || addr < CONFIG_MBASE) {
+//       printf("     Cannot access memory at address %#x\n", addr + i * 4);
+//       return 0;
+//     }
+
+//     word_t temp = paddr_read(addr + i * 4, 4);
+//     printf("     %#x", temp);
+//     if ((i + 1) % 4 == 0) {
+//       ++line;
+//       printf("\n0x%x:", addr + 16 * line);
+//     }
+
+//   }
+//   printf("\n");
+//   return 0;
+// }
+
+static int cmd_x(char *args) {
+  if (args == NULL) {
+    printf("Usage: x N EXPR\n");
+    return 0;
+  }
+
+  int n = 0;
+  paddr_t addr = 0;
+  // 从 args 中提取 n 和 addr
+  if (sscanf(args, "%d %x", &n, &addr) != 2) {
+    printf("Usage: x N EXPR\n");
+    return 0;
+  }
+
+  printf("Dumping %d words from address 0x%08x:\n", n, addr);
+
+  for (int i = 0; i < n; i++) {
+    // 每 4 个字节为一组
+    if (i % 4 == 0) {
+      printf("0x%08x: ", addr + i * 4);
+    }
+
+    // 边界检查
+    if (addr + i * 4 >= CONFIG_MBASE + CONFIG_MSIZE || addr < CONFIG_MBASE) {
+      printf("??????? ");
+      continue;
+    }
+
+    // 读取内存内容
+    word_t temp = paddr_read(addr + i * 4, 4);
+    printf("%08x ", temp);
+
+    // 每 4 个打印一行
+    if ((i + 1) % 4 == 0) {
+      printf("\n");
+    }
+  }
+
+  // 若最后一行不满 4 个元素，也要换行
+  if (n % 4 != 0) {
+    printf("\n");
+  }
+
+  return 0;
+}
+
+
+static int cmd_info(char *args) {
+  char *op = strtok(NULL, " ");
+  if(op == NULL) {
+    return 0;
+  }
+  if(strcmp(op,"r") == 0)
+  {
+    isa_reg_display();
   }
   return 0;
 }

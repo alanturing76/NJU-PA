@@ -24,6 +24,12 @@ const char *regs[] = {
 };
 
 void isa_reg_display() {
+  for (int i = 0; i < 32; ++i) {
+    if (i == 26 || i == 27)
+      printf("%s           0x%x\n", reg_name(i), gpr(i));
+    else 
+      printf("%s            0x%x\n", reg_name(i), gpr(i));
+  }
 }
 
 word_t isa_reg_str2val(const char *s, bool *success) {
