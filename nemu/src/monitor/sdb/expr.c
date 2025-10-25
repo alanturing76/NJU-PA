@@ -13,11 +13,11 @@
 * See the Mulan PSL v2 for more details.
 ***************************************************************************************/
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <isa.h>
+#include <memory/paddr.h>
+
 #include <regex.h>
-#include <stdbool.h>
+
 
 #define MAX_TOKENS 256
 
@@ -37,10 +37,11 @@ typedef struct {
     char str[32];
 } Token;
 
-// Target : I neee the tokens using for the next expression evaluation
+// Target !!!
 Token tokens[MAX_TOKENS];
 int nr_token = 0;
 
+// Posix Regex
 struct rule {
     const char *regex;
     int token_type;
@@ -55,16 +56,18 @@ struct rule {
     {"[ \t\n]+", TK_NOTYPE},
 };
 
-#ifndef ARRLEN
-#define ARRLEN(arr) (sizeof(arr) / sizeof(arr[0]))
-#endif
+#define NR_RULES (ARRLEN(rules))
+static regex_t re[NR_RULES];
 
-#define NR_REGEX (ARRLEN(rules))
-regex_t re[NR_REGEX];
-
-void compile_regex() {
-    for (int i = 0; i < NR_REGEX; i++) {
-        regcomp(&re[i], rules[i].regex, REG_EXTENDED);
+void compile_regex(void) {
+    for (int i = 0; i < NR_RULES; i++) {
+        int ret = regcomp(&re[i], rules[i].regex, REG_EXTENDED);
+        if (ret != 0) {
+            char buf[128];
+            regerror(ret, &re[i], buf, sizeof(buf));
+            fprintf(stderr, "regex compile failed: %s\n", buf);
+            exit(1);
+        }
     }
 }
 
@@ -78,128 +81,151 @@ int make_token(char *input) {
             regmatch_t pmatch;
             if (regexec(&re[i], input + offset, 1, &pmatch, 0) == 0 && pmatch.rm_so == 0) {
                 matched = true;
-                int substr_len = pmatch.rm_eo - pmatch.rm_so;
-                char *match_start = input + offset;
-                offset += substr_len;
-                // Skip spaces
+                int len = pmatch.rm_eo - pmatch.rm_so;
+                char *start = input + offset;
+
                 if (rules[i].token_type == TK_NOTYPE) {
-                    offset += substr_len;
+                    offset += len;
                     break;
                 }
 
-                // Boader check
-                if (nr_token >= MAX_TOKENS) {
-                    printf("Error: Too many tokens!\n");
-                    return -1;
-                }
+                if (nr_token >= MAX_TOKENS) return -1;
 
-                // Populating the rules
-                switch (rules[i].token_type) {
-                    case TK_ADD:
-                        tokens[nr_token].type = TK_ADD;
-                        strcpy(tokens[nr_token].str, "+");
-                        break;
-                    case TK_MINUS:
-                        tokens[nr_token].type = TK_MINUS;
-                        strcpy(tokens[nr_token].str, "-");
-                        break;
-                    case TK_MUL:
-                        tokens[nr_token].type = TK_MUL;
-                        strcpy(tokens[nr_token].str, "*");
-                        break;
-                    case TK_DIV:
-                        tokens[nr_token].type = TK_DIV;
-                        strcpy(tokens[nr_token].str, "/");
-                        break;
-                    case TK_LPAREN:
-                        tokens[nr_token].type = TK_LPAREN;
-                        strcpy(tokens[nr_token].str, "(");
-                        break;
-                    case TK_RPAREN:
-                        tokens[nr_token].type = TK_RPAREN;
-                        strcpy(tokens[nr_token].str, ")");
-                        break;
-                    case TK_DEC:
-                        if (substr_len >= 32) {
-                            printf("Error: Number too long at position %d\n", offset);
-                            return -1;
-                        }
-                        tokens[nr_token].type = TK_DEC;
-                        strncpy(tokens[nr_token].str, match_start, substr_len);
-                        tokens[nr_token].str[substr_len] = '\0';
-                        break;
-                    default:
-                        continue;
+                tokens[nr_token].type = rules[i].token_type;
+                if (rules[i].token_type == TK_DEC) {
+                    if (len >= 32) return -1;
+                    strncpy(tokens[nr_token].str, start, len);
+                    tokens[nr_token].str[len] = '\0';
+                } else if (rules[i].token_type == TK_ADD) {
+                    tokens[nr_token].str[0] = '+';
+                    tokens[nr_token].str[1] = '\0';
+                } else if (rules[i].token_type == TK_MINUS) {
+                    tokens[nr_token].str[0] = '-';
+                    tokens[nr_token].str[1] = '\0';
+                } else if (rules[i].token_type == TK_MUL) {
+                    tokens[nr_token].str[0] = '*';
+                    tokens[nr_token].str[1] = '\0';
+                } else if (rules[i].token_type == TK_LPAREN) {
+                    tokens[nr_token].str[0] = '(';
+                    tokens[nr_token].str[1] = '\0';
+                } else if (rules[i].token_type == TK_RPAREN) {
+                    tokens[nr_token].str[0] = ')';
+                    tokens[nr_token].str[1] = '\0';
                 }
                 nr_token++;
-                offset += substr_len;
+                offset += len;
                 break;
             }
         }
-        if (matched != true) {
-        printf("No Match at position %d\n", offset);
-        return -1;
-        }
+        if (!matched) return -1;
     }
-
-    return 0;
 }
 
-
-void print_tokens() {
+void print_tokens(void) {
     printf("Tokens (%d total):\n", nr_token);
     for (int i = 0; i < nr_token; i++) {
-        const char *type_name;
+        const char *name = "UNKNOWN";
         switch (tokens[i].type) {
-            case TK_DEC:    type_name = "DEC"; break;
-            case TK_ADD:    type_name = "ADD"; break;
-            case TK_MINUS:  type_name = "MINUS"; break;
-            case TK_MUL:    type_name = "MUL"; break;
-            case TK_DIV:    type_name = "DIV"; break;
-            case TK_LPAREN: type_name = "LPAREN"; break;
-            case TK_RPAREN: type_name = "RPAREN"; break;
-            default:        type_name = "UNKNOWN"; break;
+            case TK_DEC:    name = "DEC";   break;
+            case TK_ADD:    name = "ADD";   break;
+            case TK_MINUS:  name = "MINUS"; break;
+            case TK_MUL:    name = "MUL";   break;
+            case TK_DIV:    name = "DIV";   break;
+            case TK_LPAREN: name = "LPAREN";break;
+            case TK_RPAREN: name = "RPAREN";break;
         }
-        printf("  [%02d] type = %d (%s), str = '%s'\n",
-               i, tokens[i].type, type_name, tokens[i].str);
+        printf(" [%02d] %s '%s'\n", i, name, tokens[i].str);
     }
 }
 
-int main() {
-    compile_regex();
+#define ll long long
+typedef struct stack {
+    ll arr[32];
+    int top;
+} my_stack;
 
-    char input[128];
-    printf("input expression: ");
-    fgets(input, sizeof(input), stdin);
-
-  
-    input[strcspn(input, "\n")] = '\0';
-
-
-    printf("Parsing: \"%s\"\n", input);
-    if (make_token(input) == 0) {
-        print_tokens();
-    } else {
-        printf("Tokenization failed.\n");
-    }
-
-
-    for (int i = 0; i < NR_REGEX; i++) {
-        regfree(&re[i]);
-    }
-
-    return 0;
+bool is_empty(my_stack *s) {
+    return s->top == -1;
 }
 
+void push(my_stack *s, ll val) {
+    s->arr[++(s->top)] = val;
+}
+
+void pop(my_stack *s) {
+    if (!is_empty(s)) {
+        s->top--;
+    }
+}
+
+ll peek(my_stack *s) {
+    return s->arr[s->top];
+}
+
+int level(int op_type) {
+    switch (op_type) {
+        case TK_ADD:
+        case TK_MINUS:
+            return 4;
+        case TK_MUL:
+        case TK_DIV:
+            return 5;
+        default: return 0;
+    }
+}
+
+void eval(my_stack *num, my_stack *op) {
+    ll a = peek(num); pop(num);
+    ll b = peek(num); pop(num);
+    ll o = peek(op);  pop(op);
+
+    ll res = 0;
+    switch (o) {
+        case TK_ADD:    res = b + a; break;
+        case TK_MINUS:  res = b - a; break;
+        case TK_MUL:    res = b * a; break;
+        case TK_DIV:    res = b / a; break;
+        default: panic("bad opereator");
+    }
+    push(num, res);
+}
 
 word_t expr(char *e, bool *success) {
-  if (!make_token(e)) {
-    *success = false;
-    return 0;
-  }
+    nr_token = 0;
+    if (make_token(e) != 0) {
+        *success = false;
+        return 0;
+    }
 
-  /* TODO: Insert codes to evaluate the expression. */
-  TODO();
+    my_stack num = { .top = -1 };
+    my_stack op = { .top = -1 };
 
-  return 0;
+    for (int i = 0; i < nr_token; i++) {
+        int type = tokens[i].type;
+
+        if (type == TK_DEC) {
+            push(&num, atoll(tokens[i].str));
+        } else if (type == TK_LPAREN ) {
+            push(&op, TK_LPAREN);
+        } else if (type == TK_RPAREN) {
+            while (!is_empty(&op) && peek(&op) != TK_LPAREN) {
+                eval(&num, &op);
+            }
+            if (is_empty(&op)) panic("mismatched parenthesis!\n");
+            pop(&op);
+        } else if (type >= TK_ADD && type <= TK_DIV) {
+            while (!is_empty(&op) && peek(&op) !=  TK_LPAREN && level(peek(&op)) >= level(type)) {
+                eval(&num, &op);
+            }
+            push(&op, type);
+        }
+    }
+
+    while (!is_empty(&op)) {
+        if (peek(&op) == TK_LPAREN) panic("Mismatched parenthesis!\n");
+        eval(&num, &op);
+    }
+
+    *success = true;
+    return (word_t)peek(&num);
 }
