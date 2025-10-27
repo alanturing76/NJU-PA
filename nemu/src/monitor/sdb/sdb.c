@@ -12,18 +12,47 @@
 *
 * See the Mulan PSL v2 for more details.
 ***************************************************************************************/
-
 #include <isa.h>
 #include <cpu/cpu.h>
-#include <memory/paddr.h>
 #include <readline/readline.h>
 #include <readline/history.h>
 #include "sdb.h"
+#include <memory/paddr.h>
+#include "watchpoint.h"
+#include <utils.h>
 
 static int is_batch_mode = false;
 
 void init_regex();
 void init_wp_pool();
+
+static int cmd_help(char *args);
+static int cmd_c(char *args);
+static int cmd_si(char *args);
+static int cmd_info(char *args);
+static int cmd_x(char *args);
+static int cmd_p(char *args);
+static int cmd_w(char *args);
+static int cmd_d(char *args);
+static int cmd_q(char *args);
+
+static struct {
+  const char *name;
+  const char *description;
+  int (*handler) (char *);
+} cmd_table [] = {
+  { "help",   ANSI_FMT("List of classes of cmmands: \n\n", ANSI_FG_BLUE), cmd_help },
+  { "c"   , " -- Continue the execution of the program", cmd_c },
+  { "si"  , " -- Let the program step through N instructions and then pause\n", cmd_si },
+  { "info", " -- Print register state\nPrints monitoring point information\n", cmd_info },
+  { "x"   , " -- Evaluate the expression EXPR and use the result as the\n  starting memory Address, output N consecutive 4-bytes in hexadecimal format\n", cmd_x },
+  { "p"   , " -- Evaluate the expression EXPR\n", cmd_p },
+  { "w"   , " -- Suspends program execution when the value of the expression EXPR changes\n", cmd_w },
+  { "d"   , " -- Delete the monitor number N\n", cmd_d },
+  { "q"   , " -- Exit NEMU", cmd_q },
+};
+
+#define NR_CMD ARRLEN(cmd_table)
 
 /* We use the `readline' library to provide more flexibility to read from stdin. */
 static char* rl_gets() {
@@ -43,41 +72,6 @@ static char* rl_gets() {
   return line_read;
 }
 
-static int cmd_c(char*args) {
-  cpu_exec(-1);
-  return 0;
-}
-
-
-static int cmd_q(char *args) {
-  nemu_state.state = NEMU_QUIT;
-  return -1;
-}
-
-static int cmd_help(char *args);
-
-static int cmd_si(char *args);
-
-static int cmd_info(char *args);
-
-static int cmd_x(char *args);
-
-static struct {
-  const char *name;
-  const char *description;
-  int (*handler) (char *);
-} cmd_table [] = {
-  { "help", "Display information about all supported commands", cmd_help },
-  { "c", "Continue the execution of the program", cmd_c },
-  { "q", "Exit NEMU", cmd_q },
-  { "si", "Single Instruction", cmd_si },
-  {"info","Status of the Program", cmd_info},
-  {"x","Scaning of the Memory",cmd_x}
-  /* TODO: Add more commands */
-};
-
-#define NR_CMD ARRLEN(cmd_table)
-
 static int cmd_help(char *args) {
   /* extract the first argument */
   char *arg = strtok(NULL, " ");
@@ -86,7 +80,10 @@ static int cmd_help(char *args) {
   if (arg == NULL) {
     /* no argument given */
     for (i = 0; i < NR_CMD; i ++) {
-      printf("%s - %s\n", cmd_table[i].name, cmd_table[i].description);
+      if (i == 0) 
+        printf("%s\n", cmd_table[i].description);
+      else 
+        printf("%s%s\n", cmd_table[i].name, cmd_table[i].description);
     }
   }
   else {
@@ -101,113 +98,106 @@ static int cmd_help(char *args) {
   return 0;
 }
 
+static int cmd_c(char *args) {
+  cpu_exec(-1);
+  return 0;
+}
+
 static int cmd_si(char *args) {
-  char *s_num = strtok(NULL, " ");
-  if (s_num == NULL) {
-    cpu_exec(1);
-  } else {
-    int num = atoi(s_num);
-    cpu_exec(num);
-  }
+  uint64_t n = 1;
+  if (args != NULL) { n = atoi(args); }
+  cpu_exec(n);
   return 0;
 }
-
-// static int cmd_x(char *args) {
-//   char *str_end = args + strlen(args);
-//   char *cmd = strtok(args, " ");
-//   if (cmd == NULL) { return 0; }
-  
-//   int n = 0;
-//   sscanf(cmd, "%d", &n);
-  
-//   char* cmd2 = cmd + strlen(cmd) + 1;
-//   if (cmd2 >= str_end) { printf("y\n"); return 0; }
-  
-//   paddr_t addr = 0;
-//   sscanf(cmd2, "%x", &addr);
-
-//   unsigned line = 0;
-//   printf("0x%x:", addr);
-//   for (int i = 0; i < n; ++i) {
-//     if (addr + i * 4 >= CONFIG_MBASE + CONFIG_MSIZE || addr < CONFIG_MBASE) {
-//       printf("     Cannot access memory at address %#x\n", addr + i * 4);
-//       return 0;
-//     }
-
-//     word_t temp = paddr_read(addr + i * 4, 4);
-//     printf("     %#x", temp);
-//     if ((i + 1) % 4 == 0) {
-//       ++line;
-//       printf("\n0x%x:", addr + 16 * line);
-//     }
-
-//   }
-//   printf("\n");
-//   return 0;
-// }
-
-static int cmd_x(char *args) {
-  if (args == NULL) {
-    printf("Usage: x N EXPR\n");
-    return 0;
-  }
-
-  int n = 0;
-  paddr_t addr = 0;
-  // 从 args 中提取 n 和 addr
-  if (sscanf(args, "%d %x", &n, &addr) != 2) {
-    printf("Usage: x N EXPR\n");
-    return 0;
-  }
-
-  printf("Dumping %d words from address 0x%08x:\n", n, addr);
-
-  for (int i = 0; i < n; i++) {
-    // 每 4 个字节为一组
-    if (i % 4 == 0) {
-      printf("0x%08x: ", addr + i * 4);
-    }
-
-    // 边界检查
-    if (addr + i * 4 >= CONFIG_MBASE + CONFIG_MSIZE || addr < CONFIG_MBASE) {
-      printf("??????? ");
-      continue;
-    }
-
-    // 读取内存内容
-    word_t temp = paddr_read(addr + i * 4, 4);
-    printf("%08x ", temp);
-
-    // 每 4 个打印一行
-    if ((i + 1) % 4 == 0) {
-      printf("\n");
-    }
-  }
-
-  // 若最后一行不满 4 个元素，也要换行
-  if (n % 4 != 0) {
-    printf("\n");
-  }
-
-  return 0;
-}
-
 
 static int cmd_info(char *args) {
-  char *op = strtok(NULL, " ");
-  if(op == NULL) {
-    return 0;
-  }
-  if(strcmp(op,"r") == 0)
-  {
+  if (args == NULL) { return 0; }
+  if (args[0] == 'r') {
     isa_reg_display();
   }
+  else if (args[0] == 'w') {
+    print_wp();
+  }
   return 0;
+}
+
+static int cmd_x(char *args) {
+  char *str_end = args + strlen(args);
+  char *cmd = strtok(args, " ");
+  if (cmd == NULL) { return 0; }
+  
+  int n = 0;
+  sscanf(cmd, "%d", &n);
+  
+  char* cmd2 = cmd + strlen(cmd) + 1;
+  if (cmd2 >= str_end) { printf("y\n"); return 0; }
+  
+  paddr_t addr = 0;
+  sscanf(cmd2, "%x", &addr);
+
+  unsigned line = 0;
+  printf("0x%x:", addr);
+  for (int i = 0; i < n; ++i) {
+    if (addr + i * 4 >= CONFIG_MBASE + CONFIG_MSIZE || addr < CONFIG_MBASE) {
+      printf("     Cannot access memory at address %#x\n", addr + i * 4);
+      return 0;
+    }
+
+    word_t temp = paddr_read(addr + i * 4, 4);
+    printf("     %#x", temp);
+    if ((i + 1) % 4 == 0) {
+      ++line;
+      printf("\n0x%x:", addr + 16 * line);
+    }
+
+  }
+  printf("\n");
+  return 0;
+}
+
+static int cmd_p(char *args) {
+  bool success = true;
+  expr(args, &success);
+  return success;
+}
+
+static int cmd_w(char *args) {
+  bool success = true;
+  word_t ret = expr(args, &success);
+
+  if (success == false) {
+    printf("创建监视点失败\n");
+    return success;
+  }
+  WP* watch = new_wp();
+  strcpy(watch->expr, args);
+  watch->old = watch->new = ret;
+  printf("创建监视点%d成功\n", watch->NO);
+  return success;
+}
+
+static int cmd_d(char *args) {
+  WP* del = find_wp(atoi(args));
+
+  if (del != NULL) {
+    free_wp(del);
+    printf("删除监视点%s成功\n", args);
+  }
+  else {
+    printf("删除监视点%s失败\n", args);
+  }
+
+  return 0;
+}
+
+static int cmd_q(char *args) {
+  return -1;
 }
 
 void sdb_set_batch_mode() {
   is_batch_mode = true;
 }
+
 
 void sdb_mainloop() {
   if (is_batch_mode) {

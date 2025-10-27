@@ -7,8 +7,6 @@ typedef struct watchpoint {
   int NO;
   struct watchpoint *next;
 
-  /* TODO: Add more members if necessary */
-
   // 表达式旧值
   word_t old; 
   // 表达式新值
