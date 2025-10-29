@@ -33,5 +33,18 @@ void isa_reg_display() {
 }
 
 word_t isa_reg_str2val(const char *s, bool *success) {
+  // if (strcmp(s, "$pc") == 0) {
+  //   return cpu.pc;
+  // }
+  // if (strcmp(s, "$0") == 0) {
+  //   return gpr(0);
+  // }
+  // for (int i = 0; i < 32; i++) {
+  //   if (strcmp(s + 1, reg_name(i, 0)) == 0) {
+  //     return gpr(i);
+  //   }
+  // }
+  // fprintf(stderr, "%s is a non-existent register!\n", s);
+  // *success = false;
   return 0;
 }
