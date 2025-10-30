@@ -18,7 +18,7 @@
 #include "../local-include/reg.h"
 
 bool isa_difftest_checkregs(CPU_state *ref_r, vaddr_t pc) {
-  printf("isa_difftest_checkregs called: %#x\n", pc);
+  // printf("isa_difftest_checkregs called: %#x\n", pc);
 
   if (cpu.pc != ref_r->pc) {
     printf("PC Mismatch!\n");
